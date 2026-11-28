@@ -74,3 +74,34 @@ npm run dev
 - 全部模块共享前端工作台和一套资源路由。各模块的业务规则位于 `backend/app/services/`。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 时刻取证与仪器标定凭据核验
+
+室内试验的存量「试验日期」只有日历日、没有时分和时区，迁移后保留**日期精度**
+（`发生精度=date`），不虚构明确发生时刻；补报数据带 ISO-8601 偏移量时才生成
+**明确时刻**（`发生精度=instant`），统一换算为 UTC 存储，反复导入只确认一次、
+跨时区换算不重复偏移。专用工作流接口挂在 `/api/temporal` 下（不占用通用 18 模块
+资源路由）：
+
+| 接口 | 作用 |
+| --- | --- |
+| `POST /api/temporal/lab-test/migrate` | 存量试验日期迁移（幂等，重复执行只跳过） |
+| `POST /api/temporal/lab-test/supplementary-import` | 试验员补报带时区时刻（按试验编号去重，只确认一次） |
+| `GET  /api/temporal/lab-test/{id}/occurrence` | 回查发生时刻、精度与原始字符串 |
+| `POST /api/temporal/calibration/credentials` | 登记并确认标定凭据（含明确生效窗口，如 09:00–17:00） |
+| `POST /api/temporal/calibration/credentials/amend` | 发待确认更正（拟缩小准用范围，不撤销旧证） |
+| `POST /api/temporal/calibration/credentials/{id}/confirm` | 确认更正版（确认后才替换旧版） |
+| `GET  /api/temporal/reports/{id}/trace` | 历史报告仪器关联回查（原标定记录不可无证替换） |
+| `POST /api/temporal/reviews` | 提交报告复核：消费凭据，受理后把认可设备版本回写报告复核入口 |
+| `GET  /api/temporal/reviews` | 复核台账查询 |
+
+核验规则：
+
+- 只有 `confirmed` 凭据且生效窗口**闭区间覆盖**试验 UTC 时刻（含 09:00、17:00
+  边界）才能作为正式准用依据；`pending` 更正不参与准用判断，旧确认版继续有效。
+- 日期精度记录只能按天做参考性核对（`date_only`），复核状态为「待补证」，
+  未明确覆盖试验发生时刻的证据不能认作新的正式准用依据。
+- 历史已发布报告的仪器关联保留在 `equipment_calib` 原记录中可回查，新复核不能
+  无证替换；受理后认可的凭据编号与设备版本回写到 `survey_report.复核入口`。
+- 前端「时刻取证核验」页（`/temporal-evidence`）提供迁移、凭据登记/更正、补报
+  导入与复核提交的完整操作界面。
